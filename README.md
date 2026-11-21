@@ -1,6 +1,6 @@
 # calendar
 
-A TUI that shows calendar events across multiple Google accounts in a single merged table. It shows today and the next 30 days, as many as the screen holds, scrolling for the rest, deduplicates events that appear on more than one calendar, highlights the next upcoming event, and keeps events of earlier days out. Today's events that have ended stay in grey. The table refreshes every minute. A background refresh fetches from Google every 5 minutes.
+A TUI that shows calendar events across multiple Google accounts in a single merged table. It shows today and the next 30 days, as many as the screen holds, scrolling for the rest, deduplicates events that appear on more than one calendar, highlights the next upcoming event, and drops each event as soon as it ends. The table refreshes every minute. A background refresh fetches from Google every 5 minutes.
 
 ## Setup
 
