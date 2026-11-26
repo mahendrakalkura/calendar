@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -94,7 +95,6 @@ type savingTokenSource struct {
 
 type screenModel struct {
 	events      []eventEntry
-	failure     string
 	filter      textinput.Model
 	height      int
 	lastRefresh time.Time
@@ -852,7 +852,10 @@ func runTUI(events []eventEntry, loc *time.Location, refresh func() ([]eventEntr
 		now:         time.Now(),
 		refresh:     refresh,
 	}
+	// Discard log output while the screen runs, so background errors never draw over the table
+	log.SetOutput(io.Discard)
 	_, err := tea.NewProgram(screen, tea.WithAltScreen(), tea.WithFPS(renderFPS)).Run()
+	log.SetOutput(os.Stderr)
 	return err
 }
 
@@ -911,12 +914,11 @@ func (screen screenModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return screen, tea.Batch(tick(), screen.refreshCommand())
 	case refreshMessage:
 		screen.loading = false
+		// A failed refresh keeps the previous events and shows nothing
 		if message.err != nil {
-			screen.failure = fmt.Sprintf("refresh failed: %v", message.err)
 			return screen, nil
 		}
 		screen.events = message.events
-		screen.failure = ""
 		screen.clampOffset()
 		return screen, nil
 	}
@@ -936,7 +938,6 @@ func (screen screenModel) View() string {
 	builder := strings.Builder{}
 	builder.WriteString(screen.filter.View())
 	builder.WriteString("\n")
-	builder.WriteString(styleDim.Render(screen.failure))
 	builder.WriteString("\n")
 
 	rows := screen.displayRows()
