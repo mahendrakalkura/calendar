@@ -1,4 +1,4 @@
-module main
+module github.com/mahendrakalkura/calendar
 
 go 1.25.8
 

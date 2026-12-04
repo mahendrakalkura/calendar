@@ -141,6 +141,11 @@ const (
 	renderFPS       = 10
 	reservedLines   = 4
 	requestTimeout  = 30 * time.Second
+	// responseAccepted and responseNeedsAction are Google attendee response statuses.
+	responseAccepted    = "accepted"
+	responseNeedsAction = "needsAction"
+	// statusCancelled is the Google event status of a cancelled event.
+	statusCancelled = "cancelled"
 	tableBorders    = 8
 	tableColumns    = 7
 )
@@ -200,7 +205,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("read credentials.json: %v", err)
 	}
-	oauthCfg, err := google.ConfigFromJSON(b, calendar.CalendarReadonlyScope)
+	// Events write access accepts invites, and readonly access still reads the calendar address
+	oauthCfg, err := google.ConfigFromJSON(b, calendar.CalendarEventsScope, calendar.CalendarReadonlyScope)
 	if err != nil {
 		log.Fatalf("parse credentials.json: %v", err)
 	}
@@ -338,6 +344,27 @@ func eventRange(loc *time.Location) (time.Time, time.Time) {
 	return rangeStart, rangeEnd
 }
 
+// acceptInvite sets the account's own RSVP to accepted, leaving every other attendee untouched, and fails if the event changed since it was fetched.
+func acceptInvite(service *calendar.Service, calendarID string, item *calendar.Event, self *calendar.EventAttendee) error {
+	patch := &calendar.Event{
+		Attendees: []*calendar.EventAttendee{
+			{
+				Email:          self.Email,
+				ResponseStatus: responseAccepted,
+			},
+		},
+		AttendeesOmitted: true,
+	}
+	call := service.Events.Patch(calendarID, item.Id, patch)
+	call.Header().Set("If-Match", item.Etag)
+	_, err := call.Do()
+	if err != nil {
+		return err
+	}
+	self.ResponseStatus = responseAccepted
+	return nil
+}
+
 func dedupeEntries(entries []eventEntry) []eventEntry {
 	seen := make(map[string]eventEntry, len(entries))
 	result := make([]eventEntry, 0, len(entries))
@@ -407,11 +434,27 @@ func fetchAccountEvents(ctx context.Context, oauthCfg *oauth2.Config, acct accou
 			TimeMax(rangeEnd.Format(time.RFC3339)).
 			TimeZone(loc.String())
 
+		now := time.Now().In(loc)
+		reason := "was rejected by Google"
 		var entries []eventEntry
+	pages:
 		for {
 			events, err := call.Do()
 			if err == nil {
 				for _, item := range events.Items {
+					self, invited := needsAcceptance(item, now)
+					if invited {
+						e := acceptInvite(srv, acct.CalendarID, item, self)
+						// A token saved before auto-accept lacks write access, so ask for it once at startup
+						if isInsufficientScopeError(e) && policy == authPrompt && attempt == 0 {
+							reason = "lacks calendar write access"
+							break pages
+						}
+						// A failed RSVP never fails the fetch
+						if e != nil {
+							log.Printf("accept invite %q for %s: %v", item.Summary, acct.Name, e)
+						}
+					}
 					entry, ok := toEntry(item, acct, calendarEmail)
 					if !ok {
 						continue
@@ -434,7 +477,7 @@ func fetchAccountEvents(ctx context.Context, oauthCfg *oauth2.Config, acct accou
 			break
 		}
 
-		fmt.Printf("Token for %s was rejected by Google; re-authorizing...\n", acct.Name)
+		fmt.Printf("Token for %s %s; re-authorizing...\n", acct.Name, reason)
 		tok, authErr := getTokenFromWeb(oauthCfg, acct.Name)
 		if authErr != nil {
 			return nil, fmt.Errorf("re-authorization failed: %w", authErr)
@@ -624,6 +667,29 @@ func getTokenFromWeb(config *oauth2.Config, label string) (*oauth2.Token, error)
 	return tok, nil
 }
 
+// isInsufficientScopeError reports whether Google refused a request because the token lacks a needed scope.
+func isInsufficientScopeError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if strings.Contains(err.Error(), "ACCESS_TOKEN_SCOPE_INSUFFICIENT") {
+		return true
+	}
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusForbidden {
+		return false
+	}
+	if strings.Contains(gerr.Body, "ACCESS_TOKEN_SCOPE_INSUFFICIENT") {
+		return true
+	}
+	for _, item := range gerr.Errors {
+		if strings.EqualFold(item.Reason, "insufficientPermissions") {
+			return true
+		}
+	}
+	return false
+}
+
 func isInvalidGrantError(err error) bool {
 	if err == nil {
 		return false
@@ -653,6 +719,35 @@ func loadAccounts(path string) (accountsConfig, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// needsAcceptance returns the account's own attendee when the event is an unanswered invite from someone else that is not cancelled and has not ended.
+func needsAcceptance(item *calendar.Event, now time.Time) (*calendar.EventAttendee, bool) {
+	if item.Status == statusCancelled {
+		return nil, false
+	}
+	if item.Organizer != nil && item.Organizer.Self {
+		return nil, false
+	}
+	if item.End == nil {
+		return nil, false
+	}
+
+	// An all-day end is the exclusive next date, so it ends at that midnight
+	end, err := time.ParseInLocation("2006-01-02", item.End.Date, now.Location())
+	if item.End.DateTime != "" {
+		end, err = time.Parse(time.RFC3339, item.End.DateTime)
+	}
+	if err != nil || !end.After(now) {
+		return nil, false
+	}
+
+	for _, attendee := range item.Attendees {
+		if attendee.Self && attendee.ResponseStatus == responseNeedsAction {
+			return attendee, true
+		}
+	}
+	return nil, false
 }
 
 func openBrowser(url string) error {

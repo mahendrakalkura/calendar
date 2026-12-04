@@ -2,6 +2,8 @@
 
 A TUI that shows calendar events across multiple Google accounts in a single merged table. It shows today and the next 30 days, as many as the screen holds, scrolling for the rest, deduplicates events that appear on more than one calendar, highlights the next upcoming event, and drops each event as soon as it ends. The table refreshes every minute. A background refresh fetches from Google every 5 minutes.
 
+Every fetch from Google also accepts each unanswered invite in that window on behalf of the invited account. It changes only that account's own RSVP, skips events the account organizes, cancelled events, and events that have ended, and leaves accepted, tentative, and declined responses as they are.
+
 ## Setup
 
 ### 1. OAuth client
@@ -54,6 +56,8 @@ Copy `accounts.example.json` to `accounts.json` and list one entry per calendar:
 ### 3. Authorize
 
 On first run (or whenever a token is rejected at startup) the CLI starts a local-loopback OAuth flow, opens your browser, and writes the resulting token to that account's `token_file` under `tokens/`. These token files contain refresh tokens and are kept out of git via `.gitignore`.
+
+The app asks for Calendar events write access, so it can accept invites, plus read-only Calendar access. A token saved before auto-accept holds read-only access only, so the first startup fetch that finds an unanswered invite opens the browser to authorize that account again.
 
 ## Caching
 
