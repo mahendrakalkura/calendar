@@ -2,7 +2,7 @@
 
 A TUI that shows calendar events across multiple Google accounts in a single merged table. It shows today and the next 30 days, as many as the screen holds, scrolling for the rest, deduplicates events that appear on more than one calendar, highlights the next upcoming event, and drops each event as soon as it ends. The table refreshes every minute. A background refresh fetches from Google every 5 minutes.
 
-Every fetch from Google also accepts each unanswered invite in that window on behalf of the invited account. It changes only that account's own RSVP, skips events the account organizes, cancelled events, and events that have ended, and leaves accepted, tentative, and declined responses as they are.
+Every fetch from Google also accepts each unanswered invite in that window that has a meeting link, on behalf of the invited account. Invites without a meeting link stay unanswered and still show in the table. It changes only that account's own RSVP, skips events the account organizes, cancelled events, and events that have ended, and leaves accepted, tentative, and declined responses as they are.
 
 ## Setup
 

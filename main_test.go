@@ -28,6 +28,7 @@ const (
 	testEmail      = "me@example.com"
 	testEtag       = `"3181234567890000"`
 	testEventID    = "event-1_20261205T100000Z"
+	testMeetLink   = "https://meet.google.com/abc-defg-hij"
 	testOtherEmail = "organizer@example.com"
 )
 
@@ -68,19 +69,20 @@ func fakeCalendar(t *testing.T, status int, body string) (*calendar.Service, *pa
 	return service, recorded
 }
 
-// invite builds a timed event from someone else with the account invited at the given response status.
+// invite builds a timed event with a meeting link from someone else with the account invited at the given response status.
 func invite(status string, end time.Time) *calendar.Event {
 	event := &calendar.Event{
 		Attendees: []*calendar.EventAttendee{
 			{Email: testOtherEmail, Organizer: true, ResponseStatus: responseAccepted},
 			{Email: testEmail, ResponseStatus: status, Self: true},
 		},
-		End:       &calendar.EventDateTime{DateTime: end.Format(time.RFC3339)},
-		Etag:      testEtag,
-		Id:        testEventID,
-		Organizer: &calendar.EventOrganizer{Email: testOtherEmail},
-		Status:    "confirmed",
-		Summary:   "Planning",
+		End:         &calendar.EventDateTime{DateTime: end.Format(time.RFC3339)},
+		Etag:        testEtag,
+		HangoutLink: testMeetLink,
+		Id:          testEventID,
+		Organizer:   &calendar.EventOrganizer{Email: testOtherEmail},
+		Status:      "confirmed",
+		Summary:     "Planning",
 	}
 	return event
 }
@@ -255,6 +257,19 @@ func TestNeedsAcceptance(t *testing.T) {
 	allDayEnded := invite(responseNeedsAction, future)
 	allDayEnded.End = &calendar.EventDateTime{Date: "2026-12-05"}
 
+	noLink := invite(responseNeedsAction, future)
+	noLink.HangoutLink = ""
+
+	descriptionLink := invite(responseNeedsAction, future)
+	descriptionLink.HangoutLink = ""
+	descriptionLink.Description = "Join at https://example.zoom.us/j/123456789 please"
+
+	conferenceLink := invite(responseNeedsAction, future)
+	conferenceLink.HangoutLink = ""
+	conferenceLink.ConferenceData = &calendar.ConferenceData{
+		EntryPoints: []*calendar.EntryPoint{{EntryPointType: "video", Uri: "https://teams.microsoft.com/l/meetup-join/abc"}},
+	}
+
 	cases := []struct {
 		item *calendar.Event
 		name string
@@ -275,6 +290,9 @@ func TestNeedsAcceptance(t *testing.T) {
 		{item: noEnd, name: "no end", want: false},
 		{item: allDayToday, name: "all-day today", want: true},
 		{item: allDayEnded, name: "all-day ended", want: false},
+		{item: noLink, name: "no meeting link", want: false},
+		{item: descriptionLink, name: "link in description", want: true},
+		{item: conferenceLink, name: "conference entry point", want: true},
 	}
 	for _, item := range cases {
 		self, got := needsAcceptance(item.item, now)

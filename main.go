@@ -721,9 +721,12 @@ func loadAccounts(path string) (accountsConfig, error) {
 	return cfg, nil
 }
 
-// needsAcceptance returns the account's own attendee when the event is an unanswered invite from someone else that is not cancelled and has not ended.
+// needsAcceptance returns the account's own attendee when the event is an unanswered invite from someone else that has a meeting link, is not cancelled, and has not ended.
 func needsAcceptance(item *calendar.Event, now time.Time) (*calendar.EventAttendee, bool) {
 	if item.Status == statusCancelled {
+		return nil, false
+	}
+	if extractLink(item) == "" {
 		return nil, false
 	}
 	if item.Organizer != nil && item.Organizer.Self {
